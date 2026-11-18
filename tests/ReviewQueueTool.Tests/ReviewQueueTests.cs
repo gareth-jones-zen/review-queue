@@ -126,9 +126,44 @@ public sealed class ReviewQueueTests : IDisposable
         Assert.DoesNotContain(Items, i => (string?)i!["id"] == old);
         Assert.Equal("1 item(s) done\n", Run("done", "ev").Out);
         var id = (string)Items.Single(i => (string?)i!["title"] == "t")!["id"]!;
-        Assert.Equal("1 item(s) done\n", Run("done", id, "nonesuch").Out);
+        Assert.Equal("1 item(s) done; not found: nonesuch\n", Run("done", id, "nonesuch").Out);
         Assert.Equal(["new"], Items.Select(i => (string?)i!["title"]));
         Assert.Equal(2, Run("done").Code);
+    }
+
+    [Fact]
+    public void Done_by_age_needs_a_source_or_all_sources_and_a_miss_changes_nothing()
+    {
+        Run("add", "broadband", "review", "--field", "title=CSV row to check");
+        Run("add", "preps", "prep", "--field", "title=old prep");
+        now = now.AddDays(20);
+        var (code, _, err) = Run("done", "--older-than", "14");
+        Assert.Equal(2, code);
+        Assert.Contains("--older-than needs --source S", err);
+        Assert.Equal(2, Run("done", "--older-than", "14", "--all-sources", "--source", "preps").Code);
+        Assert.Equal(2, Items.Count);   // nothing went
+
+        var written = File.GetLastWriteTimeUtc(QueueFile);
+        var miss = Run("done", "abcd1234");
+        Assert.Equal((1, "0 item(s) done; not found: abcd1234\n"), (miss.Code, miss.Out));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(QueueFile));   // not rewritten
+        Assert.Equal("2 item(s) done\n", Run("done", "--older-than", "14", "--all-sources").Out);
+    }
+
+    [Fact]
+    public void List_counts_stale_items_and_adds_shown_notes()
+    {
+        File.AppendAllText(Path.Combine(dir, "config.toml"),
+            "\n[show]\ndictation = \"{count} dictation candidate(s)\"\nsummary_needed = \"summary not drafted yet\"\nmonth = \"for {value}\"\n");
+        Run("add", "transcripts", "transcript", "--fields", """{"title": "A", "dictation": [{"line": 1}, {"line": 2}], "summary_needed": true}""");
+        Run("add", "transcripts", "transcript", "--fields", """{"title": "B", "dictation": [], "summary_needed": false, "month": "2026-11"}""");
+        now = now.AddDays(15);
+        Run("add", "transcripts", "transcript", "--field", $"title={new string('x', 120)}");
+        var output = Run("list").Out;
+        Assert.Contains("## transcripts (3): 2 older than two weeks, probably stale\n", output);
+        Assert.Contains(" A  (2 dictation candidate(s); summary not drafted yet)\n", output);
+        Assert.Contains(" B  (for 2026-11)\n", output);
+        Assert.Contains(new string('x', 107) + "...\n", output);
     }
 
     [Fact]

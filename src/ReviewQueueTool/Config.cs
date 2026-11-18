@@ -16,6 +16,11 @@ public class UsageException(string message) : Exception(message);
 /// file = "%LOCALAPPDATA%/my-tools/review.json"   # the queue
 /// lock = "my-tools-review"                        # optional: the writers' lock (default: from the folder's name)
 ///
+/// stale_days = 14                # list: a source's items older than this are counted as probably stale
+///
+/// [show]                         # optional: notes list adds after an item's title, for fields it has
+/// dictation = "{count} dictation candidate(s)"   # {count}: a list's size; {value}: the field as text
+///
 /// [guide]                        # optional: what to do with an item, by "source/type", or "source" for any type
 /// "preps/prep" = "Say which preps are ready."
 /// ev = "Raise each question."
@@ -37,12 +42,14 @@ public sealed class Config
         "# [guide]                      # what to do with an item: \"source/type\", or \"source\" for any type\n" +
         "# \"my-tool/question\" = \"Ask, then mark it done.\"\n";
 
-    public static readonly string[] KnownKeys = ["review", "guide"];
+    public static readonly string[] KnownKeys = ["review", "guide", "show", "stale_days"];
 
     public required string Path { get; init; }
     public required string File { get; init; }
     public string? Lock { get; init; }
     public IReadOnlyDictionary<string, string> Guide { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyList<KeyValuePair<string, string>> Show { get; init; } = [];
+    public int StaleDays { get; init; } = 14;
 
     /// <summary>What to do with an item: its "source/type" guide, else its source's, else "".</summary>
     public string GuideFor(string source, string type) =>
@@ -114,8 +121,21 @@ public sealed class Config
             foreach (var (key, value) in table)
                 guide[key] = value is string text ? text : throw new UsageException($"{full}: [guide] {key} should be text.");
         }
+        var show = new List<KeyValuePair<string, string>>();
+        if (raw.TryGetValue("show", out var sh))
+        {
+            if (sh is not TomlTable table)
+                throw new UsageException($"{full}: [show] should be a table of field = \"note, with {{count}} or {{value}}\".");
+            foreach (var (key, value) in table)
+                show.Add(new(key, value is string text ? text : throw new UsageException($"{full}: [show] {key} should be text.")));
+        }
+        var staleDays = 14;
+        if (raw.TryGetValue("stale_days", out var sd))
+            staleDays = sd is long n && n is >= 1 and <= 3650 ? (int)n : throw new UsageException($"{full}: stale_days should be a whole number, 1 or more.");
         return new Config
         {
+            Show = show,
+            StaleDays = staleDays,
             Path = full,
             File = PyPath.IsAbsolute(expanded) ? PyPath.Pure(expanded) : PyPath.ResolveAgainst(dir, expanded),
             Lock = lockName,

@@ -35,15 +35,18 @@ review-queue replace SOURCE      a source's items are its current state: drop th
     --items JSON                 a JSON list of objects, each with a type (- for standard input; [] clears it)
 review-queue update SOURCE       set fields on the source's items that match. Prints how many
     --match JSON --set JSON      both JSON objects
-review-queue list                the items by source, oldest first, with what to do with each ([guide])
+review-queue list                the items by source, oldest first, with what to do with each ([guide]),
+                                 how many are older than stale_days, and [show]'s notes
     --source S                   only this source's
     --json                       as JSON, each with a "guide" field
-review-queue done ID|SOURCE...   remove items by id, or all of a source's
-    --older-than DAYS            and every item added more than DAYS ago (with --source, only that source's)
+review-queue done ID|SOURCE...   remove items by id, or all of a source's; names any that matched nothing
+    --older-than DAYS            and those added more than DAYS ago: needs --source S (that source's)
+                                 or --all-sources (every source's), so old items waiting on a person aren't
+                                 cleared by accident
 review-queue config              create the settings file (if missing) and say where it is
 ```
 
-**Exit codes:** 0 done; 1 failed; 2 settings or arguments. From a script, pass fields as JSON on standard input
+**Exit codes:** 0 done; 1 failed (or `done` found none of what it was given); 2 settings or arguments. From a script, pass fields as JSON on standard input
 (`--fields -`): no quoting to get wrong, and any characters survive.
 
 ## The file
@@ -71,6 +74,12 @@ base = "base-config.toml"         # optional: settings shared with other tools (
 [review]
 file = "%LOCALAPPDATA%/my-tools/review.json"   # the queue; relative to this file, with ~ and %VARIABLES%
 lock = "my-tools-review"          # optional: the writers' lock (default: from the folder's name, as ReviewQueue does)
+
+stale_days = 14                   # list: a source's items older than this are counted as probably stale
+
+[show]                            # optional: notes list adds after an item's title, for fields it has
+dictation = "{count} dictation candidate(s)"   # {count}: a list's size; {value}: the field as text
+summary_needed = "summary not drafted yet"     # shown when the field is there and not empty, false or 0
 
 [guide]                           # optional: what to do with an item, shown by list
 "preps/prep" = "Say which preps are ready; once read, remove the [DRAFT] marker, then done."

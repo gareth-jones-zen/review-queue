@@ -38,11 +38,13 @@ public static class Cli
         "        --items JSON                 a JSON list of objects, each with a type (- for standard input)\n" +
         "    review-queue update SOURCE       set fields on the source's items that match. Prints how many\n" +
         "        --match JSON --set JSON      both JSON objects\n" +
-        "    review-queue list                the items, oldest first, with what to do with each ([guide])\n" +
+        "    review-queue list                the items by source, oldest first, with what to do with each ([guide]),\n" +
+        "                                     how many are older than stale_days, and [show]'s notes\n" +
         "        --source S                   only this source's\n" +
         "        --json                       as JSON, each with its guide\n" +
         "    review-queue done ID|SOURCE...   remove items by id, or all of a source's\n" +
-        "        --older-than DAYS            and every item added more than DAYS ago (with --source, only its)\n" +
+        "        --older-than DAYS            and those added more than DAYS ago: with --source S (that source's)\n" +
+        "                                     or --all-sources (every source's), one of which is needed\n" +
         "    review-queue config              create the settings file (if missing) and say where it is\n\n" +
         "options:\n" +
         "  -h, --help       show this help message and exit\n" +
@@ -60,7 +62,7 @@ public static class Cli
         public string Command = "";
         public List<string> Args = [];
         public List<string> FieldPairs = [];
-        public bool Json;
+        public bool Json, AllSources;
         public int? OlderThan;
     }
 
@@ -178,9 +180,11 @@ public static class Cli
         if (items.Count == 0)
             host.Out.WriteLine("Nothing in the queue.");
         var shown = new HashSet<string>();
+        var cutoff = host.Now().AddDays(-config.StaleDays);
         foreach (var group in items.GroupBy(i => Text(i["source"])))
         {
-            host.Out.WriteLine($"## {group.Key} ({group.Count()})");
+            var old = group.Count(i => DateTime.TryParse(Text(i["added"]), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) && at < cutoff);
+            host.Out.WriteLine($"## {group.Key} ({group.Count()})" + (old > 0 ? $": {old} older than {Span(config.StaleDays)}, probably stale" : ""));
             foreach (var item in group)
             {
                 var type = Text(item["type"]);
@@ -188,7 +192,12 @@ public static class Cli
                 if (guide.Length > 0 && shown.Add(guide))
                     host.Out.WriteLine($"   ({type}) {guide}");
                 var added = Text(item["added"]);
-                host.Out.WriteLine($"  [{Text(item["id"])}] {(added.Length >= 10 ? added[..10] : added)}  {type,-16} {Text(item["title"])}");
+                var title = Text(item["title"]);
+                if (title.Length > 110)
+                    title = title[..107].TrimEnd() + "...";
+                var notes = config.Show.Select(s => Note(item, s.Key, s.Value)).Where(n => n is not null).ToList();
+                host.Out.WriteLine($"  [{Text(item["id"])}] {(added.Length >= 10 ? added[..10] : added)}  {type,-16} {title}" +
+                                   (notes.Count > 0 ? $"  ({string.Join("; ", notes)})" : ""));
             }
         }
         return 0;
@@ -209,8 +218,43 @@ public static class Cli
             host.Out.WriteLine("0 item(s) done");
             return 0;
         }
-        host.Out.WriteLine($"{queue.Done(ids)} item(s) done");
-        return 0;
+        // 0.2.0: say which ids and sources matched nothing (a mistyped id used to look like an empty success).
+        var present = queue.Items();
+        var unknown = options.Args.Where(a => !present.Any(i => Text(i["id"]) == a || Text(i["source"]) == a)).ToList();
+        var count = queue.Done(ids);
+        host.Out.WriteLine($"{count} item(s) done" + (unknown.Count > 0 ? $"; not found: {string.Join(", ", unknown)}" : ""));
+        return unknown.Count > 0 && count == 0 ? 1 : 0;
+    }
+
+    /// <summary>"two weeks" for 14, "10 days" for 10.</summary>
+    internal static string Span(int days) => days switch
+    {
+        1 => "a day",
+        7 => "a week",
+        14 => "two weeks",
+        21 => "three weeks",
+        28 => "four weeks",
+        _ => $"{days} days",
+    };
+
+    /// <summary>A [show] note for an item: its template with {count} (a list's or table's size) or {value} filled
+    /// in, when the field is there and not empty, false, 0 or null; otherwise null.</summary>
+    internal static string? Note(JsonObject item, string field, string template)
+    {
+        var node = item[field];
+        var (empty, count, value) = node switch
+        {
+            null => (true, 0, ""),
+            JsonArray a => (a.Count == 0, a.Count, a.Count.ToString(CultureInfo.InvariantCulture)),
+            JsonObject o => (o.Count == 0, o.Count, o.Count.ToString(CultureInfo.InvariantCulture)),
+            JsonValue v when v.GetValueKind() == JsonValueKind.False => (true, 0, "false"),
+            JsonValue v when v.GetValueKind() == JsonValueKind.True => (false, 1, "true"),
+            JsonValue v when v.GetValueKind() == JsonValueKind.Number => (v.ToJsonString() == "0", 0, v.ToJsonString()),
+            JsonValue v => (Text(v).Length == 0, 0, Text(v)),
+            _ => (true, 0, ""),
+        };
+        return empty ? null : template.Replace("{count}", count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{value}", value, StringComparison.Ordinal);
     }
 
     private static string Text(JsonNode? node) =>
@@ -315,6 +359,9 @@ public static class Cli
                 case ("list", "--json"):
                     options.Json = true;
                     break;
+                case ("done", "--all-sources"):
+                    options.AllSources = true;
+                    break;
                 case ("done", "--older-than"):
                     var text = Value(name, ref i, arg);
                     options.OlderThan = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var days)
@@ -338,6 +385,11 @@ public static class Cli
             throw new ArgumentsException($"the following arguments are required: {what}");
         if (options.Args.Count > max)
             throw new ArgumentsException($"unrecognized arguments: {string.Join(" ", options.Args.Skip(max))}");
+        // 0.2.0: --older-than alone cleared every source's old items, items waiting on a person included.
+        if (options.OlderThan is not null && options.Source is null && !options.AllSources)
+            throw new ArgumentsException("--older-than needs --source S (that source's items) or --all-sources (every source's)");
+        if (options.AllSources && options.Source is not null)
+            throw new ArgumentsException("--all-sources and --source can't be used together");
         return options;
     }
 }
