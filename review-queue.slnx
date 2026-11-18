@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/ReviewQueueTool/ReviewQueueTool.csproj" />
+  <Project Path="src/ReviewQueueTool.Console/ReviewQueueTool.Console.csproj" />
+
+  <Project Path="tests/ReviewQueueTool.Tests/ReviewQueueTool.Tests.csproj" />
+</Solution>

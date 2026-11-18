@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>review-queue</AssemblyName>
+    <RootNamespace>ReviewQueueTool</RootNamespace>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ReviewQueueTool\ReviewQueueTool.csproj" />
+  </ItemGroup>
+</Project>
