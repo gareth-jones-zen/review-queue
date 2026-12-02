@@ -102,4 +102,6 @@ dotnet publish src/ReviewQueueTool.Console -c Release -r win-x64 -o publish
 ```
 
 A tag `v*` builds, tests and publishes a release on GitHub Actions, with SHA-256 checksums and a provenance
-attestation.
+attestation, against the background-tools-lib commit pinned in `.github/workflows/release.yml`. **0.2.1** is a
+rebuild on 7390cd7: a queue file that can't be replaced (antivirus or OneDrive holding it) now fails naming the file,
+after about 5.5 seconds of retries, rather than with .NET's bare "Access to the path is denied".
