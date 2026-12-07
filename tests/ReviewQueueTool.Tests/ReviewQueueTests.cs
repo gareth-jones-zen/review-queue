@@ -5,7 +5,7 @@ namespace ReviewQueueTool.Tests;
 /// <summary>review-queue on a temporary queue file and settings.</summary>
 public sealed class ReviewQueueTests : IDisposable
 {
-    private readonly string dir = Path.Combine(Path.GetTempPath(), "review-queue-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string dir = TestTemp.NewFolder("rq");
     private DateTime now = new(2026, 11, 18, 10, 0, 0);
 
     private const string Settings = """
@@ -18,22 +18,10 @@ public sealed class ReviewQueueTests : IDisposable
         ev = "Raise each question."
         """;
 
-    public ReviewQueueTests()
-    {
-        Directory.CreateDirectory(dir);
+    public ReviewQueueTests() =>
         File.WriteAllText(Path.Combine(dir, "config.toml"), Settings.Replace("review-queue-tests", "rq-" + Guid.NewGuid().ToString("N")[..8]));
-    }
 
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(dir, true);
-        }
-        catch (IOException)
-        {
-        }
-    }
+    public void Dispose() => TestTemp.Delete(dir);
 
     private string QueueFile => Path.Combine(dir, "queue", "pending.json");
 
