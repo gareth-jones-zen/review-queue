@@ -102,6 +102,8 @@ dotnet publish src/ReviewQueueTool.Console -c Release -r win-x64 -o publish
 ```
 
 A tag `v*` builds, tests and publishes a release on GitHub Actions, with SHA-256 checksums and a provenance
-attestation, against the background-tools-lib commit pinned in `.github/workflows/release.yml`. **0.2.1** is a
-rebuild on 7390cd7: a queue file that can't be replaced (antivirus or OneDrive holding it) now fails naming the file,
-after about 5.5 seconds of retries, rather than with .NET's bare "Access to the path is denied".
+attestation, against the background-tools-lib commit pinned in `.github/workflows/release.yml`. Since 0.2.1, a queue
+file that can't be replaced (antivirus or OneDrive holding it) fails naming the file, after about 5.5 seconds of
+retries, rather than with .NET's bare "Access to the path is denied". **0.2.2** is built on background-tools-lib
+c2a7606 (time-awake settling, StartDetached, AccessRefusals, the test temp space's end-of-run wait); the queue itself
+is unchanged.
